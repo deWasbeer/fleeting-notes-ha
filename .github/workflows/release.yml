@@ -10,7 +10,7 @@ jobs:
   zip:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Zip integration
         run: cd custom_components/fleeting_notes && zip -r ../../fleeting_notes.zip .
       - name: Upload

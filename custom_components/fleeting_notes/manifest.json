@@ -1,6 +1,9 @@
 {
   "domain": "fleeting_notes",
   "name": "Fleeting Notes",
+  "categories": [
+    "productivity_information.calendars_todos"
+  ],
   "codeowners": [
     "@deWasbeer"
   ],
