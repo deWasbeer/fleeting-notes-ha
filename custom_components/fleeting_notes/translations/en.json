@@ -1,0 +1,114 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Connect Fleeting Notes",
+        "description": "In the Fleeting Notes app go to Settings → \"Connect Home Assistant\" and make a connection key (it looks like fnk_….…). Paste it below. The key contains your encryption key: keep it private.",
+        "data": {
+          "server_url": "Server URL",
+          "api_key": "Connection key"
+        },
+        "data_description": {
+          "server_url": "Address of your Fleeting Notes server.",
+          "api_key": "The full fnk_….… key made in the app under Settings → \"Connect Home Assistant\", including the part after the dot."
+        }
+      },
+      "reauth_confirm": {
+        "title": "Re-authenticate Fleeting Notes",
+        "description": "The connection key for {url} is no longer valid, or it is an old key without an encryption key. Make a new key in the app under Settings → \"Connect Home Assistant\".",
+        "data": {
+          "api_key": "Connection key"
+        },
+        "data_description": {
+          "api_key": "The full fnk_….… key made in the app under Settings → \"Connect Home Assistant\", including the part after the dot."
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "Failed to connect to the server.",
+      "invalid_auth": "Invalid or revoked connection key.",
+      "no_access": "This account has no active Fleeting Notes access.",
+      "wrong_target": "This key is not a Home Assistant key. Generate one under Settings → \"Connect Home Assistant\".",
+      "old_key": "This is an old connection key. Make a new one in the Fleeting Notes app.",
+      "invalid_key": "This connection key is incomplete or damaged. Copy the whole key from the app again.",
+      "key_mismatch": "The encryption key in this connection key doesn't match your account. Make a new connection key in the Fleeting Notes app.",
+      "unknown": "Unexpected error."
+    },
+    "abort": {
+      "already_configured": "This account is already connected.",
+      "reauth_successful": "Re-authentication was successful.",
+      "wrong_account": "This key belongs to a different account."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Fleeting Notes options",
+        "data": {
+          "scan_interval": "Poll interval (seconds)"
+        },
+        "data_description": {
+          "scan_interval": "How often Home Assistant checks the server for new notes."
+        }
+      }
+    }
+  },
+  "entity": {
+    "sensor": {
+      "count": {
+        "name": "Count"
+      },
+      "last_sync": {
+        "name": "Last sync"
+      }
+    }
+  },
+  "exceptions": {
+    "entry_not_found": {
+      "message": "Fleeting Notes config entry {entry_id} not found."
+    },
+    "not_loaded": {
+      "message": "No loaded Fleeting Notes config entry."
+    }
+  },
+  "services": {
+    "sync_now": {
+      "name": "Sync now",
+      "description": "Fetch new and changed notes from the Fleeting Notes server immediately.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Account",
+          "description": "Fleeting Notes config entry. Defaults to all (sync) or the first one (create)."
+        }
+      }
+    },
+    "create_note": {
+      "name": "Create note",
+      "description": "Create a new two-way (sync) note that appears in the Fleeting Notes app.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Account",
+          "description": "Fleeting Notes config entry. Defaults to all (sync) or the first one (create)."
+        },
+        "title": {
+          "name": "Title",
+          "description": "Title of the note."
+        },
+        "body": {
+          "name": "Body",
+          "description": "Note text (Markdown). Start with \"- \" to create a bullet note."
+        },
+        "pinned": {
+          "name": "Pinned",
+          "description": "Pin the note."
+        }
+      }
+    }
+  },
+  "issues": {
+    "key_out_of_date": {
+      "title": "Fleeting Notes encryption key out of date",
+      "description": "Some notes for {title} could not be decrypted with this connection's key, so they are left on the server. Make a new connection key in the Fleeting Notes app and use it to re-configure the integration."
+    }
+  }
+}

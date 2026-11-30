@@ -1,0 +1,114 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Fleeting Notes koppelen",
+        "description": "Ga in de Fleeting Notes-app naar Instellingen → \"Connect Home Assistant\" en maak een koppelsleutel aan (ziet eruit als fnk_….…). Plak die hieronder. De sleutel bevat je encryptiesleutel: houd hem geheim.",
+        "data": {
+          "server_url": "Server-URL",
+          "api_key": "Koppelsleutel"
+        },
+        "data_description": {
+          "server_url": "Adres van je Fleeting Notes-server.",
+          "api_key": "De volledige fnk_….…-sleutel die je in de app aanmaakt onder Instellingen → \"Connect Home Assistant\", inclusief het deel na de punt."
+        }
+      },
+      "reauth_confirm": {
+        "title": "Fleeting Notes opnieuw verifiëren",
+        "description": "De koppelsleutel voor {url} is niet meer geldig, of het is een oude sleutel zonder encryptiesleutel. Maak een nieuwe sleutel aan in de app onder Instellingen → \"Connect Home Assistant\".",
+        "data": {
+          "api_key": "Koppelsleutel"
+        },
+        "data_description": {
+          "api_key": "De volledige fnk_….…-sleutel die je in de app aanmaakt onder Instellingen → \"Connect Home Assistant\", inclusief het deel na de punt."
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "Kan geen verbinding maken met de server.",
+      "invalid_auth": "Ongeldige of ingetrokken koppelsleutel.",
+      "no_access": "Dit account heeft geen actieve toegang tot Fleeting Notes.",
+      "wrong_target": "Dit is geen Home Assistant-sleutel. Maak er een aan onder Instellingen → \"Connect Home Assistant\".",
+      "old_key": "Dit is een oude koppelsleutel. Maak een nieuwe aan in de Fleeting Notes-app.",
+      "invalid_key": "Deze koppelsleutel is onvolledig of beschadigd. Kopieer de hele sleutel opnieuw uit de app.",
+      "key_mismatch": "De encryptiesleutel in deze koppelsleutel hoort niet bij je account. Maak een nieuwe koppelsleutel aan in de Fleeting Notes-app.",
+      "unknown": "Onverwachte fout."
+    },
+    "abort": {
+      "already_configured": "Dit account is al gekoppeld.",
+      "reauth_successful": "Opnieuw verifiëren is gelukt.",
+      "wrong_account": "Deze sleutel hoort bij een ander account."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Fleeting Notes-opties",
+        "data": {
+          "scan_interval": "Ophaalinterval (seconden)"
+        },
+        "data_description": {
+          "scan_interval": "Hoe vaak Home Assistant de server op nieuwe notities controleert."
+        }
+      }
+    }
+  },
+  "entity": {
+    "sensor": {
+      "count": {
+        "name": "Aantal"
+      },
+      "last_sync": {
+        "name": "Laatste synchronisatie"
+      }
+    }
+  },
+  "exceptions": {
+    "entry_not_found": {
+      "message": "Fleeting Notes-configuratie {entry_id} niet gevonden."
+    },
+    "not_loaded": {
+      "message": "Geen geladen Fleeting Notes-configuratie."
+    }
+  },
+  "services": {
+    "sync_now": {
+      "name": "Nu synchroniseren",
+      "description": "Haal nieuwe en gewijzigde notities direct op van de Fleeting Notes-server.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Account",
+          "description": "Fleeting Notes-configuratie. Standaard alle (synchroniseren) of de eerste (aanmaken)."
+        }
+      }
+    },
+    "create_note": {
+      "name": "Notitie aanmaken",
+      "description": "Maak een nieuwe tweerichtings-notitie (sync) die in de Fleeting Notes-app verschijnt.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Account",
+          "description": "Fleeting Notes-configuratie. Standaard alle (synchroniseren) of de eerste (aanmaken)."
+        },
+        "title": {
+          "name": "Titel",
+          "description": "Titel van de notitie."
+        },
+        "body": {
+          "name": "Tekst",
+          "description": "Notitietekst (Markdown). Begin met \"- \" voor een opsommingsnotitie."
+        },
+        "pinned": {
+          "name": "Vastgezet",
+          "description": "Zet de notitie vast."
+        }
+      }
+    }
+  },
+  "issues": {
+    "key_out_of_date": {
+      "title": "Fleeting Notes-encryptiesleutel verouderd",
+      "description": "Sommige notities voor {title} konden niet worden ontsleuteld met de sleutel van deze koppeling en blijven op de server staan. Maak een nieuwe koppelsleutel aan in de Fleeting Notes-app en configureer de integratie daarmee opnieuw."
+    }
+  }
+}

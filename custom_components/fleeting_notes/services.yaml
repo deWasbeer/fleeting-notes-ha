@@ -1,0 +1,31 @@
+sync_now:
+  fields:
+    config_entry_id:
+      required: false
+      selector:
+        config_entry:
+          integration: fleeting_notes
+
+create_note:
+  fields:
+    config_entry_id:
+      required: false
+      selector:
+        config_entry:
+          integration: fleeting_notes
+    title:
+      required: true
+      example: "Buy coffee filters"
+      selector:
+        text:
+    body:
+      required: false
+      example: "- medium roast\n- paper filters"
+      selector:
+        text:
+          multiline: true
+    pinned:
+      required: false
+      default: false
+      selector:
+        boolean:

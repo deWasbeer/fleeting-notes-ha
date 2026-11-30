@@ -1,0 +1,19 @@
+# Publish a GitHub release (e.g. v0.1.1) after bumping "version" in manifest.json.
+# HACS offers each release as an update. This attaches a zip of the integration.
+name: Release
+on:
+  release:
+    types: [published]
+permissions:
+  contents: write
+jobs:
+  zip:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Zip integration
+        run: cd custom_components/fleeting_notes && zip -r ../../fleeting_notes.zip .
+      - name: Upload
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release upload "${{ github.event.release.tag_name }}" fleeting_notes.zip --clobber
