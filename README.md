@@ -1,5 +1,8 @@
 # Fleeting Notes for Home Assistant
 
+> **Get the app: [www.fleeting-notes.com](https://www.fleeting-notes.com)**: open it on your phone and add it to
+> your home screen. Then make a connection key in the app under *Settings*. Help: [fleeting-notes.com/docs](https://www.fleeting-notes.com/docs/#home-assistant).
+
 Brings the notes you capture in the [Fleeting Notes](https://www.fleeting-notes.com) app into Home Assistant.
 
 What you get:
