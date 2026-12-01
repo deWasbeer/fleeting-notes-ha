@@ -3,7 +3,7 @@
     "step": {
       "user": {
         "title": "Fleeting Notes koppelen",
-        "description": "Ga in de Fleeting Notes-app (www.fleeting-notes.com) naar Settings → Home Assistant → Generate connection key (de sleutel ziet eruit als fnk_….…). Plak hem hieronder. De sleutel bevat je encryptiesleutel: houd hem privé.",
+        "description": "Ga in de Fleeting Notes-app ({url}) naar Settings → Home Assistant → Generate connection key (de sleutel ziet eruit als fnk_….…). Plak hem hieronder. De sleutel bevat je encryptiesleutel: houd hem privé.",
         "data": {
           "api_key": "Koppelsleutel"
         },

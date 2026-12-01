@@ -3,7 +3,7 @@
     "step": {
       "user": {
         "title": "Connect Fleeting Notes",
-        "description": "In the Fleeting Notes app (www.fleeting-notes.com) go to Settings → Home Assistant → Generate connection key (it looks like fnk_….…). Paste it below. The key contains your encryption key: keep it private.",
+        "description": "In the Fleeting Notes app ({url}) go to Settings → Home Assistant → Generate connection key (it looks like fnk_….…). Paste it below. The key contains your encryption key: keep it private.",
         "data": {
           "api_key": "Connection key"
         },
