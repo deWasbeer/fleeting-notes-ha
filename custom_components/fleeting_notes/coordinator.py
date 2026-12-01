@@ -49,6 +49,7 @@ from .const import (
 )
 from .e2e import DecryptError, NoteCipher
 from .notes import (
+    COMPLETED_FIELD,
     build_note,
     make_tombstone,
     merge_remote,
@@ -440,6 +441,27 @@ class FleetingNotesCoordinator(DataUpdateCoordinator[dict[str, dict[str, Any]]])
             self.async_set_updated_data(self.notes)
             return
         await self._async_write(note)
+
+    async def async_set_completed(self, note_id: str, completed: bool) -> None:
+        """Tick a note off (or back on) in Home Assistant's to-do list.
+
+        Local only: the note keeps its updatedAt and nothing is sent. Removing
+        completed notes ("Remove completed items") goes through async_delete_notes.
+        """
+        current = self.notes.get(note_id)
+        if current is None or current.get("deleted"):
+            raise HomeAssistantError(f"Unknown note {note_id}")
+        if bool(current.get(COMPLETED_FIELD)) == completed:
+            return
+        note = dict(current)
+        if completed:
+            note[COMPLETED_FIELD] = now_ms()
+        else:
+            note.pop(COMPLETED_FIELD, None)
+        async with self._lock:
+            self.notes[note_id] = note
+            await self._async_save()
+        self.async_set_updated_data(self.notes)
 
     async def async_delete_notes(self, note_ids: list[str]) -> None:
         """Delete notes: sync notes everywhere, push notes only in HA.

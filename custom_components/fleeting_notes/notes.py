@@ -29,7 +29,11 @@ def next_updated_at(note: dict[str, Any] | None) -> int:
 # ``image`` are received but never stored or sent: Home Assistant only keeps the
 # voice/photo note metadata. Leaving ``image`` out of a sent photo note keeps the
 # other side's copy.
-LOCAL_ONLY_FIELDS = ("audio", "hasAudio", "image")
+# ``completedAt`` (ms) marks a note ticked off in Home Assistant's to-do list.
+# It is Home Assistant's own state, not part of the note protocol: never sent,
+# and ignored if another device ever sent it.
+COMPLETED_FIELD = "completedAt"
+LOCAL_ONLY_FIELDS = ("audio", "hasAudio", "image", COMPLETED_FIELD)
 
 PHOTO_TITLE = f"{PHOTO_MARKER} Photo"
 # Shown instead of the photo: the image itself stays end-to-end encrypted.
@@ -99,7 +103,9 @@ def merge_remote(
     * a tombstoned **sync** note replaces the local copy with a tombstone;
     * a tombstoned **push** note never removes the local copy: Home Assistant
       is the destination of push notes and keeps them;
-    * local tombstones (sync and push) stop older copies from coming back.
+    * local tombstones (sync and push) stop older copies from coming back;
+    * a newer version of a note ticked off in Home Assistant stays ticked off
+      (``completedAt`` is local, so it is carried over from the local copy).
     """
     result = MergeResult()
     for note in remote:
@@ -120,6 +126,8 @@ def merge_remote(
                 result.removed.append(note_id)
             continue
 
+        if visible and existing.get(COMPLETED_FIELD):
+            incoming[COMPLETED_FIELD] = existing[COMPLETED_FIELD]
         local[note_id] = incoming
         (result.updated if visible else result.new).append(note_id)
     return result
@@ -250,9 +258,15 @@ def title_from_summary(note: dict[str, Any] | None, title: str) -> str:
     return title
 
 
+def is_completed(note: dict[str, Any]) -> bool:
+    """Ticked off in Home Assistant's to-do list."""
+    return bool(note.get(COMPLETED_FIELD))
+
+
 def sort_key(note: dict[str, Any]) -> tuple:
-    """Pinned first, then newest first."""
+    """Open notes before completed ones; then pinned first, newest first."""
     return (
+        1 if is_completed(note) else 0,
         0 if note.get("pinned") else 1,
         -int(note.get("createdAt") or note.get("updatedAt") or 0),
     )

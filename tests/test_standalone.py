@@ -873,6 +873,160 @@ def test_v1_store_migration(run):
     run(go())
 
 
+def _load_todo():
+    """Import todo.py with minimal stubs for the HA to-do / entity classes."""
+    if "fleeting_notes.todo" in sys.modules:
+        return sys.modules["fleeting_notes.todo"]
+    import dataclasses
+    import enum
+
+    class TodoItemStatus(enum.StrEnum):
+        NEEDS_ACTION = "needs_action"
+        COMPLETED = "completed"
+
+    @dataclasses.dataclass
+    class TodoItem:
+        summary: str | None = None
+        uid: str | None = None
+        status: TodoItemStatus | None = None
+        due: Any = None
+        description: str | None = None
+
+    class TodoListEntityFeature(enum.IntFlag):
+        CREATE_TODO_ITEM = 1
+        DELETE_TODO_ITEM = 2
+        UPDATE_TODO_ITEM = 4
+        SET_DESCRIPTION_ON_ITEM = 64
+
+    class CoordinatorEntity(Generic[TypeVar("C")]):
+        def __init__(self, coordinator):
+            self.coordinator = coordinator
+
+    def mod(name: str, **attrs: Any) -> None:
+        m = types.ModuleType(name)
+        m.__dict__.update(attrs)
+        sys.modules[name] = m
+
+    mod("homeassistant.components")
+    mod("homeassistant.components.todo", TodoItem=TodoItem, TodoItemStatus=TodoItemStatus,
+        TodoListEntity=object, TodoListEntityFeature=TodoListEntityFeature)
+    mod("homeassistant.helpers.entity_platform", AddEntitiesCallback=object)
+    mod("homeassistant.helpers.device_registry",
+        DeviceEntryType=types.SimpleNamespace(SERVICE="service"), DeviceInfo=dict)
+    sys.modules["homeassistant.helpers.update_coordinator"].CoordinatorEntity = CoordinatorEntity
+    return importlib.import_module("fleeting_notes.todo")
+
+
+def test_completed_merge_and_sort():
+    out = notes_mod.outgoing({"id": "a", "title": "A", "completedAt": 5})
+    assert "completedAt" not in out
+    # completedAt from elsewhere is ignored; a newer version keeps HA's tick
+    local = {"a": {"id": "a", "mode": "sync", "updatedAt": 10, "completedAt": 7}}
+    r = notes_mod.merge_remote(local, [
+        {"id": "a", "mode": "sync", "updatedAt": 20, "title": "edited"},
+        {"id": "b", "mode": "sync", "updatedAt": 20, "completedAt": 9},
+    ])
+    assert r.updated == ["a"] and r.new == ["b"]
+    assert local["a"]["completedAt"] == 7 and local["a"]["title"] == "edited"
+    assert "completedAt" not in local["b"]
+    # a tombstone drops it
+    notes_mod.merge_remote(local, [{"id": "a", "mode": "sync", "updatedAt": 30, "deleted": True}])
+    assert "completedAt" not in local["a"]
+    # completed last, then pinned first, newest first
+    ns = [{"id": "old", "createdAt": 1}, {"id": "done", "createdAt": 9, "pinned": True,
+          "completedAt": 1}, {"id": "pin", "createdAt": 0, "pinned": True},
+          {"id": "new", "createdAt": 5}]
+    assert [n["id"] for n in sorted(ns, key=notes_mod.sort_key)] == ["pin", "new", "old", "done"]
+
+
+def test_todo_complete_and_clear(run):
+    todo = _load_todo()
+    Status = todo.TodoItemStatus
+
+    async def go():
+        server = FakeServer()
+        runner, session, api = await _setup(server)
+        try:
+            coord, _ = _coordinator(api)
+            coord.config_entry.data = {"server_url": "http://x"}
+            await coord.async_load_store()
+            server.app_send(server.note("sync-1", title="Synced", createdAt=1000, updatedAt=1000))
+            server.app_send(server.note("push-1", title="Pushed", mode="push",
+                                        createdAt=2000, updatedAt=2000), to="targets")
+            server.app_send(server.note("open-1", title="Open", createdAt=500, updatedAt=500))
+            await coord.async_refresh()
+            assert coord.last_exception is None, coord.last_exception
+            server.ack_all("d:1")
+            server.ack_all("c:2")
+            await coord.async_refresh()
+            entity = todo.FleetingNotesTodoList(coord)
+            items = {i.uid: i for i in entity.todo_items}
+            assert all(i.status == Status.NEEDS_ACTION for i in items.values())
+
+            # tick off: completed locally, nothing sent, updatedAt unchanged
+            sends = len(server.sends)
+            before = dict(coord.notes["sync-1"])
+            for uid in ("sync-1", "push-1"):
+                i = items[uid]
+                await entity.async_update_todo_item(todo.TodoItem(
+                    uid=uid, summary=i.summary, description=i.description,
+                    status=Status.COMPLETED))
+            assert len(server.sends) == sends
+            assert coord.notes["sync-1"]["updatedAt"] == before["updatedAt"]
+            assert coord.notes["sync-1"]["completedAt"]
+            listed = entity.todo_items
+            assert [i.uid for i in listed] == ["open-1", "push-1", "sync-1"]
+            assert [i.status for i in listed] == [Status.NEEDS_ACTION, Status.COMPLETED,
+                                                  Status.COMPLETED]
+            # persisted
+            assert Store.DATA["fleeting_notes.entry1"]["notes"]["sync-1"]["completedAt"]
+
+            # an edit of a completed sync note is sent without the flag, stays completed
+            await entity.async_update_todo_item(todo.TodoItem(
+                uid="sync-1", summary="Synced edit", description=None, status=Status.COMPLETED))
+            assert len(server.sends) == sends + 1
+            sent = server.mailbox("d:1")[-1]
+            assert sent["title"] == "Synced edit" and "completedAt" not in sent
+            assert coord.notes["sync-1"]["completedAt"]
+            # a newer version from elsewhere keeps it completed
+            server.ack_all("d:1")
+            server.ack_all("c:2")
+            server.app_send(server.note("sync-1", title="App edit", createdAt=1000))
+            await coord.async_refresh()
+            assert coord.notes["sync-1"]["title"] == "App edit"
+            assert {i.uid: i.status for i in entity.todo_items}["sync-1"] == Status.COMPLETED
+
+            # untick
+            await entity.async_update_todo_item(todo.TodoItem(
+                uid="open-1", summary="Open", status=Status.COMPLETED))
+            await entity.async_update_todo_item(todo.TodoItem(
+                uid="open-1", summary="Open", status=Status.NEEDS_ACTION))
+            assert "completedAt" not in coord.notes["open-1"]
+            assert {i.uid: i.status for i in entity.todo_items}["open-1"] == Status.NEEDS_ACTION
+
+            # "Remove completed items": deletes the completed uids
+            sends = len(server.sends)
+            done = [i.uid for i in entity.todo_items if i.status == Status.COMPLETED]
+            assert sorted(done) == ["push-1", "sync-1"]
+            await entity.async_delete_todo_items(done)
+            assert [i.uid for i in entity.todo_items] == ["open-1"]
+            assert coord.notes["push-1"]["deleted"] and coord.notes["sync-1"]["deleted"]
+            assert len(server.sends) == sends + 1  # push note: only in HA
+            tomb = server.mailbox("d:1")[-1]
+            assert tomb["id"] == "sync-1" and tomb["deleted"] is True
+            assert "completedAt" not in tomb
+            assert all(n["id"] != "push-1" for n in server.mailbox("d:1"))
+
+            # ticking an unknown or deleted note is an error
+            with pytest.raises(HAError):
+                await coord.async_set_completed("sync-1", True)
+        finally:
+            await session.close()
+            await runner.cleanup()
+
+    run(go())
+
+
 # --------------------------------------------------------------------------- interop
 FN_SERVER = os.environ.get("FN_SERVER")
 

@@ -14,6 +14,7 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from .coordinator import FleetingNotesConfigEntry, FleetingNotesCoordinator
 from .entity import FleetingNotesEntity
 from .notes import (
+    is_completed,
     parse_description,
     parse_summary,
     sort_key,
@@ -57,7 +58,11 @@ class FleetingNotesTodoList(FleetingNotesEntity, TodoListEntity):
                 uid=note["id"],
                 summary=to_summary(note),
                 description=to_description(note),
-                status=TodoItemStatus.NEEDS_ACTION,
+                status=(
+                    TodoItemStatus.COMPLETED
+                    if is_completed(note)
+                    else TodoItemStatus.NEEDS_ACTION
+                ),
             )
             for note in notes
         ]
@@ -70,7 +75,11 @@ class FleetingNotesTodoList(FleetingNotesEntity, TodoListEntity):
         )
 
     async def async_update_todo_item(self, item: TodoItem) -> None:
-        """Edit a note (status changes are ignored: notes stay open)."""
+        """Edit a note and/or tick it off.
+
+        Completed is Home Assistant's own state (never synced); "Remove
+        completed items" then deletes those notes via async_delete_todo_items.
+        """
         assert item.uid
         title, pinned = parse_summary(item.summary)
         title = title_from_summary(self.coordinator.notes.get(item.uid), title)
@@ -80,8 +89,10 @@ class FleetingNotesTodoList(FleetingNotesEntity, TodoListEntity):
             body=parse_description(item.description),
             pinned=pinned,
         )
-        # Re-render so a "completed" checkbox flips back to needs_action.
-        self.async_write_ha_state()
+        if item.status is not None:
+            await self.coordinator.async_set_completed(
+                item.uid, item.status == TodoItemStatus.COMPLETED
+            )
 
     async def async_delete_todo_items(self, uids: list[str]) -> None:
         """Delete notes."""

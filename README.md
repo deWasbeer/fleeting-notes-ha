@@ -7,7 +7,7 @@ Brings the notes you capture in the [Fleeting Notes](https://www.fleeting-notes.
 
 What you get:
 
-- A **To-do list** called **Fleeting Notes** (`todo.fleeting_notes`) that holds all your notes. Pinned notes start with 📌 and voice notes show their length. You can add, edit and delete notes from Home Assistant.
+- A **To-do list** called **Fleeting Notes** (`todo.fleeting_notes`) that holds all your notes. Pinned notes start with 📌 and voice notes show their length. You can add, edit and delete notes from Home Assistant. Tick notes off and use *Remove completed items* to remove them all at once (ticking off stays in Home Assistant; removing deletes them like any other delete).
 - A **Count** sensor (the number of notes) and a **Last sync** sensor (a timestamp).
 - An event called **`fleeting_notes_new_note`** for each new note, so automations can react to it (for example, read it out with TTS).
 - Two services: `fleeting_notes.sync_now` and `fleeting_notes.create_note`.
