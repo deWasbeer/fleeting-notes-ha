@@ -4,12 +4,12 @@ from __future__ import annotations
 
 DOMAIN = "fleeting_notes"
 
-CONF_SERVER_URL = "server_url"
 CONF_API_KEY = "api_key"  # the fnk_… token (sent to the server)
 CONF_ENC_KEY = "enc_key"  # K, base64url (never sent, never logged)
 CONF_SCAN_INTERVAL = "scan_interval"
 
-DEFAULT_SERVER_URL = "https://www.fleeting-notes.com"
+# The one Fleeting Notes relay. Not configurable: there is no other server.
+SERVER_URL = "https://www.fleeting-notes.com"
 DEFAULT_SCAN_INTERVAL = 60  # seconds
 MIN_SCAN_INTERVAL = 15
 MAX_SCAN_INTERVAL = 86400

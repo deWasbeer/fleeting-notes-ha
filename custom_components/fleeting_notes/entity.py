@@ -5,7 +5,7 @@ from __future__ import annotations
 from homeassistant.helpers.device_registry import DeviceEntryType, DeviceInfo
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
-from .const import CONF_SERVER_URL, DOMAIN
+from .const import DOMAIN, SERVER_URL
 from .coordinator import FleetingNotesCoordinator
 
 
@@ -24,7 +24,7 @@ class FleetingNotesEntity(CoordinatorEntity[FleetingNotesCoordinator]):
             manufacturer="Fleeting Notes",
             model="Connector (Home Assistant)",
             entry_type=DeviceEntryType.SERVICE,
-            configuration_url=f"{entry.data[CONF_SERVER_URL]}/app/",
+            configuration_url=f"{SERVER_URL}/app/",
         )
 
     @property

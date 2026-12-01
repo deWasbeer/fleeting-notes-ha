@@ -3,24 +3,22 @@
     "step": {
       "user": {
         "title": "Connect Fleeting Notes",
-        "description": "In the Fleeting Notes app go to Settings → \"Connect Home Assistant\" and make a connection key (it looks like fnk_….…). Paste it below. The key contains your encryption key: keep it private.",
+        "description": "In the Fleeting Notes app (www.fleeting-notes.com) go to Settings → Home Assistant → Generate connection key (it looks like fnk_….…). Paste it below. The key contains your encryption key: keep it private.",
         "data": {
-          "server_url": "Server URL",
           "api_key": "Connection key"
         },
         "data_description": {
-          "server_url": "Address of your Fleeting Notes server.",
-          "api_key": "The full fnk_….… key made in the app under Settings → \"Connect Home Assistant\", including the part after the dot."
+          "api_key": "The full fnk_….… key made in the app under Settings → Home Assistant, including the part after the dot."
         }
       },
       "reauth_confirm": {
         "title": "Re-authenticate Fleeting Notes",
-        "description": "The connection key for {url} is no longer valid, or it is an old key without an encryption key. Make a new key in the app under Settings → \"Connect Home Assistant\".",
+        "description": "The connection key is no longer valid, or it is an old key without an encryption key. Make a new key in the app under Settings → Home Assistant → Generate connection key.",
         "data": {
           "api_key": "Connection key"
         },
         "data_description": {
-          "api_key": "The full fnk_….… key made in the app under Settings → \"Connect Home Assistant\", including the part after the dot."
+          "api_key": "The full fnk_….… key made in the app under Settings → Home Assistant, including the part after the dot."
         }
       }
     },

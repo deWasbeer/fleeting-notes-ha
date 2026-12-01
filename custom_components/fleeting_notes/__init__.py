@@ -24,7 +24,7 @@ from .const import (
     CONF_API_KEY,
     CONF_ENC_KEY,
     CONF_SCAN_INTERVAL,
-    CONF_SERVER_URL,
+    SERVER_URL,
     DEFAULT_SCAN_INTERVAL,
     DOMAIN,
     SERVICE_CREATE_NOTE,
@@ -113,7 +113,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: FleetingNotesConfigEntry
         ) from err
     api = FleetingNotesApi(
         async_get_clientsession(hass),
-        entry.data[CONF_SERVER_URL],
+        SERVER_URL,
         entry.data[CONF_API_KEY],
     )
     coordinator = FleetingNotesCoordinator(hass, entry, api, cipher)

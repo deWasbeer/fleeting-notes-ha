@@ -3,24 +3,22 @@
     "step": {
       "user": {
         "title": "Fleeting Notes koppelen",
-        "description": "Ga in de Fleeting Notes-app naar Instellingen → \"Connect Home Assistant\" en maak een koppelsleutel aan (ziet eruit als fnk_….…). Plak die hieronder. De sleutel bevat je encryptiesleutel: houd hem geheim.",
+        "description": "Ga in de Fleeting Notes-app (www.fleeting-notes.com) naar Settings → Home Assistant → Generate connection key (de sleutel ziet eruit als fnk_….…). Plak hem hieronder. De sleutel bevat je encryptiesleutel: houd hem privé.",
         "data": {
-          "server_url": "Server-URL",
           "api_key": "Koppelsleutel"
         },
         "data_description": {
-          "server_url": "Adres van je Fleeting Notes-server.",
-          "api_key": "De volledige fnk_….…-sleutel die je in de app aanmaakt onder Instellingen → \"Connect Home Assistant\", inclusief het deel na de punt."
+          "api_key": "De hele fnk_….…-sleutel uit de app (Settings → Home Assistant), inclusief het deel na de punt."
         }
       },
       "reauth_confirm": {
         "title": "Fleeting Notes opnieuw verifiëren",
-        "description": "De koppelsleutel voor {url} is niet meer geldig, of het is een oude sleutel zonder encryptiesleutel. Maak een nieuwe sleutel aan in de app onder Instellingen → \"Connect Home Assistant\".",
+        "description": "De koppelsleutel is niet meer geldig, of het is een oude sleutel zonder encryptiesleutel. Maak een nieuwe sleutel aan in de app onder Settings → Home Assistant → Generate connection key.",
         "data": {
           "api_key": "Koppelsleutel"
         },
         "data_description": {
-          "api_key": "De volledige fnk_….…-sleutel die je in de app aanmaakt onder Instellingen → \"Connect Home Assistant\", inclusief het deel na de punt."
+          "api_key": "De hele fnk_….…-sleutel uit de app (Settings → Home Assistant), inclusief het deel na de punt."
         }
       }
     },

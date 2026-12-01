@@ -57,7 +57,7 @@ Copy `custom_components/fleeting_notes` to `<config>/custom_components/fleeting_
 
 1. In the Fleeting Notes app, open **Settings → Home Assistant** and tap **Generate connection key**. That gives a connection key (`fnk_<token>.<encryption key>`), shown only once.
 2. In Home Assistant, go to **Settings → Devices & services → Add integration → Fleeting Notes**.
-3. Enter the server URL (the default is `https://www.fleeting-notes.com`) and paste the whole key, including the part after the dot.
+3. Paste the whole key, including the part after the dot. The integration always talks to `https://www.fleeting-notes.com`; there is nothing else to set up.
 
 Click **Configure** on the integration to change the poll interval (the default is 60 seconds). If you revoke the key, or make a new encryption key in the app, Home Assistant asks you to re-authenticate with a new connection key.
 

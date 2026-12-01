@@ -29,19 +29,17 @@ from .api import (
     FleetingNotesError,
     KeyMismatchError,
     WrongTargetError,
-    normalize_url,
     validate_connection,
 )
 from .const import (
     CONF_API_KEY,
     CONF_ENC_KEY,
     CONF_SCAN_INTERVAL,
-    CONF_SERVER_URL,
     DEFAULT_SCAN_INTERVAL,
-    DEFAULT_SERVER_URL,
     DOMAIN,
     MAX_SCAN_INTERVAL,
     MIN_SCAN_INTERVAL,
+    SERVER_URL,
     TARGET,
 )
 from .e2e import InvalidConnectionKeyError, OldConnectionKeyError
@@ -49,7 +47,6 @@ from .e2e import InvalidConnectionKeyError, OldConnectionKeyError
 _LOGGER = logging.getLogger(__name__)
 
 KEY_SELECTOR = TextSelector(TextSelectorConfig(type=TextSelectorType.PASSWORD))
-URL_SELECTOR = TextSelector(TextSelectorConfig(type=TextSelectorType.URL))
 
 
 def _unique_id(info: Mapping[str, Any]) -> str:
@@ -99,30 +96,20 @@ class FleetingNotesConfigFlow(ConfigFlow, domain=DOMAIN):
     async def async_step_user(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
-        """Ask for server URL and connection key."""
+        """Ask for the connection key."""
         errors: dict[str, str] = {}
         if user_input is not None:
-            url = normalize_url(user_input[CONF_SERVER_URL])
-            found = await self._async_try(url, user_input[CONF_API_KEY], errors)
+            found = await self._async_try(SERVER_URL, user_input[CONF_API_KEY], errors)
             if found is not None:
                 info, key_data = found
                 await self.async_set_unique_id(_unique_id(info))
                 self._abort_if_unique_id_configured()
                 return self.async_create_entry(
                     title=f"Fleeting Notes ({info.get('email')})",
-                    data={CONF_SERVER_URL: url, **key_data},
+                    data=key_data,
                 )
 
-        defaults = user_input or {}
-        schema = vol.Schema(
-            {
-                vol.Required(
-                    CONF_SERVER_URL,
-                    default=defaults.get(CONF_SERVER_URL, DEFAULT_SERVER_URL),
-                ): URL_SELECTOR,
-                vol.Required(CONF_API_KEY): KEY_SELECTOR,
-            }
-        )
+        schema = vol.Schema({vol.Required(CONF_API_KEY): KEY_SELECTOR})
         return self.async_show_form(step_id="user", data_schema=schema, errors=errors)
 
     async def async_step_reauth(
@@ -138,8 +125,7 @@ class FleetingNotesConfigFlow(ConfigFlow, domain=DOMAIN):
         errors: dict[str, str] = {}
         entry = self._get_reauth_entry()
         if user_input is not None:
-            url = entry.data[CONF_SERVER_URL]
-            found = await self._async_try(url, user_input[CONF_API_KEY], errors)
+            found = await self._async_try(SERVER_URL, user_input[CONF_API_KEY], errors)
             if found is not None:
                 info, key_data = found
                 await self.async_set_unique_id(_unique_id(info))
@@ -151,7 +137,6 @@ class FleetingNotesConfigFlow(ConfigFlow, domain=DOMAIN):
             step_id="reauth_confirm",
             data_schema=vol.Schema({vol.Required(CONF_API_KEY): KEY_SELECTOR}),
             errors=errors,
-            description_placeholders={"url": entry.data[CONF_SERVER_URL]},
         )
 
     @staticmethod
