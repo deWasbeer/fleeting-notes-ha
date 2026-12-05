@@ -115,7 +115,8 @@ def _install_stubs() -> None:
 
     mod("homeassistant")
     mod("homeassistant.config_entries", ConfigEntry=ConfigEntry)
-    mod("homeassistant.core", HomeAssistant=object)
+    mod("homeassistant.core", HomeAssistant=object, Event=object, CALLBACK_TYPE=object, callback=lambda f: f)
+    mod("homeassistant.const", EVENT_STATE_CHANGED="state_changed", EVENT_CALL_SERVICE="call_service")
     mod(
         "homeassistant.exceptions",
         HomeAssistantError=HomeAssistantError,
@@ -342,6 +343,22 @@ class FakeServer:
 class FakeBus:
     def __init__(self):
         self.events = []
+        self.listeners = []
+
+    def async_listen(self, event_type, listener, event_filter=None):
+        entry = (event_type, listener, event_filter)
+        self.listeners.append(entry)
+        return lambda: self.listeners.remove(entry)
+
+    def deliver(self, event_type, data):
+        """Fire an event at the listeners, as Home Assistant would; returns how many ran."""
+        event = types.SimpleNamespace(event_type=event_type, data=data)
+        ran = 0
+        for t, listener, flt in list(self.listeners):
+            if t == event_type and (flt is None or flt(event)):
+                listener(event)
+                ran += 1
+        return ran
 
     def async_fire(self, event, data):
         self.events.append((event, data))
@@ -393,8 +410,20 @@ async def _executor_job(func, *args):
     return await asyncio.get_running_loop().run_in_executor(None, func, *args)
 
 
+class FakeStates:
+    """hass.states: every entity is there and working unless a test says otherwise."""
+
+    def __init__(self):
+        self.overrides = {}
+
+    def get(self, entity_id):
+        state = self.overrides.get(entity_id, "1")
+        return None if state is None else types.SimpleNamespace(entity_id=entity_id, state=state)
+
+
 def _coordinator(api, k64: str = K64, config_dir: str | None = None):
     hass = types.SimpleNamespace(
+        states=FakeStates(),
         bus=FakeBus(),
         config=FakeConfig(config_dir or tempfile.mkdtemp(prefix="fn-ha-")),
         async_add_executor_job=_executor_job,
@@ -1299,4 +1328,96 @@ def test_list_missing_creates_issue():
         await coord._sync_lists()
         assert any(i.startswith("list_missing_shopping") for i in Issues.created)
         assert coord.list_inbox["ha-list-shopping"]  # kept until the list exists
+    asyncio.run(run())
+
+
+def test_list_empty_note_never_empties_a_filled_list():
+    async def run():
+        coord, _ = _coordinator(None)
+        fake = coord.lists = FakeLists([("milk", False), ("bread", True)])
+        _linked(coord, "- [ ] milk\n- [x] bread", 1000)
+        await coord._sync_lists()
+        v1 = coord.notes["ha-list-shopping"]["updatedAt"]
+        coord.outbox.clear()
+        # the note comes back empty (re-created in the app, emptied file in Obsidian)
+        _linked(coord, "", v1 + 10, baseAt=v1)
+        _linked(coord, "\n  \n", v1 + 20)
+        await coord._sync_lists()
+        assert fake.pairs == [("milk", False), ("bread", True)] and not fake.calls
+        # Home Assistant's list is sent again, newer than the empty note, marked as its own
+        note = coord.notes["ha-list-shopping"]
+        assert note["body"] == "- [ ] milk\n- [x] bread" and note["updatedAt"] > v1 + 20
+        assert note["source"] == "homeassistant" and "baseAt" not in note
+        assert coord.outbox == {"ha-list-shopping": "all"}
+        # the empty version is not remembered as a base for later edits
+        assert all(items for items in coord.list_history["ha-list-shopping"].values())
+        # a real edit afterwards still works
+        _linked(coord, "- [ ] milk\n- [x] bread\n- [ ] eggs", note["updatedAt"] + 1, baseAt=note["updatedAt"])
+        await coord._sync_lists()
+        assert fake.pairs == [("milk", False), ("bread", True), ("eggs", False)]
+    asyncio.run(run())
+
+
+def test_list_unavailable_is_left_alone():
+    async def run():
+        coord, hass = _coordinator(None)
+        fake = coord.lists = FakeLists([("milk", False)])
+        _linked(coord, "- [ ] milk", 1000)
+        await coord._sync_lists()
+        coord.outbox.clear()
+        before = dict(coord.notes["ha-list-shopping"])
+        for state in ("unavailable", "unknown", None):
+            hass.states.overrides["todo.shopping_list"] = state
+            fake.data = []  # an unreadable list looks empty
+            _linked(coord, "- [ ] milk\n- [ ] eggs", 2000)
+            await coord._sync_lists()
+            assert coord.notes["ha-list-shopping"] == before and not coord.outbox
+            assert coord.list_inbox["ha-list-shopping"]  # the edit waits for the list
+            coord.list_inbox.clear()
+    asyncio.run(run())
+
+
+def test_list_ha_wins_conflicts_on_the_same_item():
+    async def run():
+        coord, _ = _coordinator(None)
+        fake = coord.lists = FakeLists([("milk", False), ("bread", False), ("jam", False)])
+        _linked(coord, "", 1000)
+        await coord._sync_lists()
+        v1 = coord.notes["ha-list-shopping"]["updatedAt"]
+        # meanwhile in Home Assistant: milk ticked, bread removed, eggs added
+        fake.ha_set("milk", True); fake.ha_remove("bread"); fake.ha_add("eggs")
+        # the app, still on v1: removed milk, ticked bread, added eggs too, unticked nothing
+        _linked(coord, "- [x] bread\n- [ ] jam\n- [ ] eggs", v1 + 1, baseAt=v1)
+        await coord._sync_lists()
+        # milk stays (HA changed it), bread stays gone, eggs once
+        assert fake.pairs == [("milk", True), ("jam", False), ("eggs", False)]
+        assert coord.notes["ha-list-shopping"]["body"] == "- [x] milk\n- [ ] jam\n- [ ] eggs"
+    asyncio.run(run())
+
+
+def test_list_change_in_ha_is_sent_right_away():
+    async def run():
+        coord, hass = _coordinator(None)
+        coord.lists = FakeLists([("milk", False)])
+        refreshes = []
+
+        async def request_refresh():
+            refreshes.append(1)
+
+        coord.async_request_refresh = request_refresh
+        hass.async_create_task = lambda c: asyncio.ensure_future(c)
+        unsub = coord.async_watch_lists()
+        # nothing linked yet: changes in Home Assistant don't wake us
+        assert not hass.bus.deliver("state_changed", {"entity_id": "todo.shopping_list"})
+        _linked(coord, "", 1000)
+        await coord._sync_lists()
+        assert hass.bus.deliver("state_changed", {"entity_id": "todo.shopping_list"}) == 1
+        assert not hass.bus.deliver("state_changed", {"entity_id": "light.kitchen"})
+        assert hass.bus.deliver("call_service", {"domain": "todo", "service": "add_item", "service_data": {"entity_id": ["todo.shopping_list"], "item": "x"}}) == 1
+        assert not hass.bus.deliver("call_service", {"domain": "light", "service": "turn_on", "service_data": {"entity_id": "todo.shopping_list"}})
+        assert hass.bus.deliver("shopping_list_updated", {}) == 1
+        await asyncio.sleep(0)
+        assert len(refreshes) == 3
+        unsub()
+        assert not hass.bus.listeners
     asyncio.run(run())

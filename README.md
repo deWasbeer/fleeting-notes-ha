@@ -12,6 +12,14 @@ What you get:
 - An event called **`fleeting_notes_new_note`** for each new note, so automations can react to it (for example, read it out with TTS).
 - Two services: `fleeting_notes.sync_now` and `fleeting_notes.create_note`.
 
+## What you need
+
+- **Home Assistant 2025.1 or newer**, with [HACS](https://hacs.xyz) to install the integration (or copy it in by hand, see *Installation*).
+- **Internet access from Home Assistant**, outgoing only: it fetches notes from `www.fleeting-notes.com` over HTTPS every minute.
+- **No Nabu Casa / Home Assistant Cloud** subscription, **no port forwarding** and **no remote access** set up: nothing connects *to* your Home Assistant. Your phone syncs from anywhere (home Wi-Fi or mobile data): the app and Home Assistant never talk directly; both use the relay. If Home Assistant can't reach the internet (a firewall or VLAN rule), nothing arrives, also not on your home network; notes wait on the relay for up to 7 days.
+- The **Fleeting Notes app** with an account, to make the connection key.
+- For the shopping list and to-do list sync: the built-in **Shopping List** integration (new installations have it) and/or a **Local To-do** list. Both are part of Home Assistant; no extra download.
+
 ## Privacy: end-to-end encrypted
 
 Notes are **end-to-end encrypted** (AES-256-GCM). They are encrypted on the device that sends them and decrypted in Home Assistant, with a key the server never sees. The server is only a relay: it holds the encrypted messages **in memory** until every device has collected them, then deletes them. It **stores no notes**.
@@ -68,7 +76,7 @@ In the app, **Settings → Home Assistant → Sync my shopping list / Sync my to
 - **Shopping list**: the list of the built-in Shopping List integration;
 - **To-do**: a Local To-do list called "To-do" (or your only Local To-do list).
 
-Pick other lists under **Configure**. Items are matched by text and changes are merged per item (an item added in the app and another one added in Home Assistant both stay). A change in Home Assistant goes out on the next poll; the app gets it on its next Sync. Switching it off in the app leaves the Home Assistant list untouched. If a list can't be found, a notice appears under *Settings → System → Repairs*. These notes don't appear in `todo.fleeting_notes`.
+Pick other lists under **Configure**. Items are matched by text and changes are merged per item (an item added in the app and another one added in Home Assistant both stay). Home Assistant has the real list: a change made in Home Assistant goes out right away, the app fetches it when the list is opened, and where the same item was changed in both places at once, Home Assistant's change wins. Switching it off in the app leaves the Home Assistant list untouched. An empty note never empties a list (a note switched off and on again, an emptied file in Obsidian): Home Assistant's list wins and fills the note again; clear a list in Home Assistant itself. While a list is unavailable, nothing is read or changed. If a list can't be found, a notice appears under *Settings → System → Repairs*. These notes don't appear in `todo.fleeting_notes`.
 
 Upgrading from 0.1.x: old keys (`fnk_…` without a dot) no longer work. Home Assistant asks you to re-authenticate; make a new connection key in the app. Your notes in Home Assistant are kept.
 

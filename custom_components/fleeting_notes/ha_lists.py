@@ -58,14 +58,18 @@ class HaLists:
         await self.hass.services.async_call("todo", service, data, blocking=True)
 
     async def apply(self, entity_id: str, ops: Ops) -> None:
-        """Make the changes, skipping what Home Assistant already has (or no longer has)."""
+        """Make the changes; where Home Assistant changed the same item meanwhile, it wins.
+
+        * a removal only removes an item that is still as the edit saw it (an item
+          ticked or unticked in Home Assistant meanwhile stays);
+        * a tick only changes an item that is still as the edit saw it;
+        * an added item that Home Assistant already has is not added again.
+        """
         current = await self.items(entity_id)
 
         def take(text: str, done: bool | None) -> dict[str, Any] | None:
             key = text.casefold()
             match = [i for i in current if i["text"].casefold() == key and (done is None or i["done"] == done)]
-            if not match and done is not None:
-                match = [i for i in current if i["text"].casefold() == key]
             if match:
                 current.remove(match[0])
                 return match[0]
@@ -82,6 +86,8 @@ class HaLists:
             if item is not None and item["done"] != done:
                 await call("update_item", {"item": item["uid"] or item["text"], "status": "completed" if done else "needs_action"})
         for text, done in ops.add:
+            if take(text, None) is not None:
+                continue  # Home Assistant has it already: no duplicate
             await call("add_item", {"item": text})
             if done:
                 await call("update_item", {"item": text, "status": "completed"})

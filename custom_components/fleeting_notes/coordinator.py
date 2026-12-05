@@ -22,7 +22,8 @@ import logging
 from typing import Any
 
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.core import HomeAssistant
+from homeassistant.const import EVENT_CALL_SERVICE, EVENT_STATE_CHANGED
+from homeassistant.core import CALLBACK_TYPE, Event, HomeAssistant, callback
 from homeassistant.exceptions import ConfigEntryAuthFailed, HomeAssistantError
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.storage import Store
@@ -152,6 +153,7 @@ class FleetingNotesCoordinator(DataUpdateCoordinator[dict[str, dict[str, Any]]])
         self.list_inbox: dict[str, list[dict[str, Any]]] = {}
         self.lists = HaLists(hass, entry)
         self._list_issues: set[str] = set()
+        self._watched: set[str] = set()  # the to-do lists linked notes mirror
         self.data = self.notes
 
     # ------------------------------------------------------------------ store
@@ -325,8 +327,50 @@ class FleetingNotesCoordinator(DataUpdateCoordinator[dict[str, dict[str, Any]]])
                 break
         self._report_bad_messages(bad)
 
+    @callback
+    def async_watch_lists(self) -> CALLBACK_TYPE:
+        """A change made in a linked Home Assistant list is sent right away, not at the next poll.
+
+        Home Assistant is where these lists live: the app fetches them when a list is opened,
+        so the version on the relay should be the current one.
+        """
+
+        @callback
+        def state_changed(event: Event) -> bool:
+            return event.data.get("entity_id") in self._watched
+
+        @callback
+        def service_called(event: Event) -> bool:
+            if event.data.get("domain") != "todo" or not self._watched:
+                return False
+            ids = (event.data.get("service_data") or {}).get("entity_id")
+            ids = {ids} if isinstance(ids, str) else set(ids or [])
+            return bool(ids & self._watched)
+
+        @callback
+        def shopping_list_changed(event: Event) -> bool:
+            return bool(self._watched)
+
+        @callback
+        def changed(event: Event) -> None:
+            self.hass.async_create_task(self.async_request_refresh())
+
+        unsubs = [
+            self.hass.bus.async_listen(EVENT_STATE_CHANGED, changed, event_filter=state_changed),
+            self.hass.bus.async_listen(EVENT_CALL_SERVICE, changed, event_filter=service_called),
+            self.hass.bus.async_listen("shopping_list_updated", changed, event_filter=shopping_list_changed),
+        ]
+
+        @callback
+        def unsub() -> None:
+            for u in unsubs:
+                u()
+
+        return unsub
+
     async def _sync_lists(self) -> None:
         """Keep each linked list note and its Home Assistant to-do list the same."""
+        self._watched = set()
         for note_id, kind in LIST_NOTES.items():
             note = self.notes.get(note_id)
             inbox = self.list_inbox.get(note_id) or []
@@ -343,11 +387,23 @@ class FleetingNotesCoordinator(DataUpdateCoordinator[dict[str, dict[str, Any]]])
             self._report_list_missing(kind, entity_id is None)
             if entity_id is None:
                 continue  # keep the edits until the list exists
+            self._watched.add(entity_id)
+            state = self.hass.states.get(entity_id)
+            if state is None or state.state in ("unavailable", "unknown"):
+                # A list that can't be read looks empty: never mirror (or edit) it now.
+                continue
             history = self.list_history.setdefault(note_id, {})
             latest = None if note is None or note.get("deleted") else note
             try:
                 for incoming in sorted(inbox, key=lambda n: n["updatedAt"]):
                     new = parse_items(incoming.get("body"))
+                    if latest is None or incoming["updatedAt"] > int(latest.get("updatedAt") or 0):
+                        latest = incoming
+                    if not new:
+                        # An empty note never empties the list (a note re-created
+                        # empty, an emptied file): Home Assistant's list wins and is
+                        # sent back below. Clear a list in Home Assistant itself.
+                        continue
                     base = pick_base(history, incoming, new)
                     if base is None:
                         current = to_items(await self.lists.items(entity_id))
@@ -357,8 +413,6 @@ class FleetingNotesCoordinator(DataUpdateCoordinator[dict[str, dict[str, Any]]])
                     if ops:
                         await self.lists.apply(entity_id, ops)
                     remember(history, incoming["updatedAt"], new)
-                    if latest is None or incoming["updatedAt"] > int(latest.get("updatedAt") or 0):
-                        latest = incoming
                 merged = to_items(await self.lists.items(entity_id))
             except HomeAssistantError as err:
                 _LOGGER.warning("Fleeting Notes: could not update %s (%s); trying again later", entity_id, err)
@@ -373,7 +427,8 @@ class FleetingNotesCoordinator(DataUpdateCoordinator[dict[str, dict[str, Any]]])
                 continue
             # Home Assistant's list differs from the newest note: that is the new version.
             note = {
-                **latest,
+                **{k: v for k, v in latest.items() if k != "baseAt"},
+                "source": "homeassistant",  # the app takes an empty list only from here
                 "title": latest.get("title") or LIST_TITLES[kind],
                 "type": "bullet",
                 "mode": "sync",
