@@ -7,6 +7,9 @@ DOMAIN = "fleeting_notes"
 CONF_API_KEY = "api_key"  # the fnk_… token (sent to the server)
 CONF_ENC_KEY = "enc_key"  # K, base64url (never sent, never logged)
 CONF_SCAN_INTERVAL = "scan_interval"
+# Which Home Assistant to-do list a linked list note mirrors (empty: found automatically).
+CONF_SHOPPING_LIST = "shopping_list_entity"
+CONF_TODO_LIST = "todo_list_entity"
 
 # The one Fleeting Notes relay. Not configurable: there is no other server.
 SERVER_URL = "https://www.fleeting-notes.com"
@@ -24,6 +27,7 @@ STORE_FORMAT = 2  # v2 relay layout inside the version 1 store
 TOMBSTONE_TTL_MS = 90 * 86_400_000
 
 ISSUE_KEY_OUT_OF_DATE = "key_out_of_date"
+ISSUE_KEY_LIST_MISSING = "list_missing"
 
 EVENT_NEW_NOTE = "fleeting_notes_new_note"
 

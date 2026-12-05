@@ -42,15 +42,28 @@ from .const import (
     DEFAULT_SCAN_INTERVAL,
     DOMAIN,
     EVENT_NEW_NOTE,
+    ISSUE_KEY_LIST_MISSING,
     ISSUE_KEY_OUT_OF_DATE,
     STORAGE_VERSION,
     STORE_FORMAT,
     TOMBSTONE_TTL_MS,
 )
 from .e2e import DecryptError, NoteCipher
+from .ha_lists import HaLists, to_items
+from .lists import (
+    LIST_NOTES,
+    LIST_TITLES,
+    diff,
+    first_link_ops,
+    parse_items,
+    pick_base,
+    remember,
+    render_items,
+)
 from .notes import (
     COMPLETED_FIELD,
     build_note,
+    clean_incoming,
     make_tombstone,
     merge_remote,
     next_updated_at,
@@ -133,6 +146,12 @@ class FleetingNotesCoordinator(DataUpdateCoordinator[dict[str, dict[str, Any]]])
         self.setup_at: int = 0
         self.last_sync: datetime | None = None
         self._key_issue = False
+        # Linked list notes (lists.py): versions this HA has seen, per note id
+        # ({updatedAt: [[text, done], …]}), and received edits still to apply.
+        self.list_history: dict[str, dict[str, list]] = {}
+        self.list_inbox: dict[str, list[dict[str, Any]]] = {}
+        self.lists = HaLists(hass, entry)
+        self._list_issues: set[str] = set()
         self.data = self.notes
 
     # ------------------------------------------------------------------ store
@@ -148,6 +167,9 @@ class FleetingNotesCoordinator(DataUpdateCoordinator[dict[str, dict[str, Any]]])
             self.sent = dict(stored.get("sent") or {})
             self.known_peers = set(stored.get("peers") or [])
             self.setup_at = int(stored.get("setup_at") or 0)
+            lists = stored.get("lists") or {}
+            self.list_history = dict(lists.get("history") or {})
+            self.list_inbox = dict(lists.get("inbox") or {})
         else:
             # v1: notes + "pending" (sync notes whose upload failed). The old
             # server copy is gone; re-send pending edits and seed every peer.
@@ -174,13 +196,14 @@ class FleetingNotesCoordinator(DataUpdateCoordinator[dict[str, dict[str, Any]]])
                 "outbox": self.outbox,
                 "sent": self.sent,
                 "peers": sorted(self.known_peers),
+                "lists": {"history": self.list_history, "inbox": self.list_inbox},
             }
         )
 
     @property
     def visible_notes(self) -> list[dict[str, Any]]:
-        """Notes that are not tombstones."""
-        return [n for n in self.notes.values() if not n.get("deleted")]
+        """Notes that are not tombstones (linked list notes live in their own HA list)."""
+        return [n for n in self.notes.values() if not n.get("deleted") and n["id"] not in LIST_NOTES]
 
     # ------------------------------------------------------------------ poll
 
@@ -190,6 +213,7 @@ class FleetingNotesCoordinator(DataUpdateCoordinator[dict[str, dict[str, Any]]])
                 await self._check_key()
                 await self._check_status()
                 await self._receive()
+                await self._sync_lists()
                 await self._seed_peers()
                 await self._flush_outbox()
                 prune_tombstones(
@@ -272,6 +296,15 @@ class FleetingNotesCoordinator(DataUpdateCoordinator[dict[str, dict[str, Any]]])
                 ack_ids.append(msg["id"])
             if not ack_ids:
                 break
+            # Edits of a linked list note are merged item by item (_sync_lists),
+            # not "newest wins". Tombstones (the link was switched off) go the normal way.
+            for note in received:
+                if isinstance(note, dict) and note.get("id") in LIST_NOTES and not note.get("deleted"):
+                    self.list_inbox.setdefault(note["id"], []).append(clean_incoming(note))
+            received = [
+                n for n in received
+                if not (isinstance(n, dict) and n.get("id") in LIST_NOTES and not n.get("deleted"))
+            ]
             result = merge_remote(self.notes, received)
             for note_id in result.new + result.updated + result.removed:
                 # A newer version from elsewhere won; no need to send ours.
@@ -291,6 +324,82 @@ class FleetingNotesCoordinator(DataUpdateCoordinator[dict[str, dict[str, Any]]])
             if not response.get("more"):
                 break
         self._report_bad_messages(bad)
+
+    async def _sync_lists(self) -> None:
+        """Keep each linked list note and its Home Assistant to-do list the same."""
+        for note_id, kind in LIST_NOTES.items():
+            note = self.notes.get(note_id)
+            inbox = self.list_inbox.get(note_id) or []
+            if note is not None and note.get("deleted"):
+                # Switched off: forget the link, leave Home Assistant's list alone.
+                inbox = [n for n in inbox if n["updatedAt"] > int(note.get("updatedAt") or 0)]
+                if not inbox:
+                    self.list_inbox.pop(note_id, None)
+                    self.list_history.pop(note_id, None)
+                    continue
+            if note is None and not inbox:
+                continue
+            entity_id = self.lists.entity_for(kind)
+            self._report_list_missing(kind, entity_id is None)
+            if entity_id is None:
+                continue  # keep the edits until the list exists
+            history = self.list_history.setdefault(note_id, {})
+            latest = None if note is None or note.get("deleted") else note
+            try:
+                for incoming in sorted(inbox, key=lambda n: n["updatedAt"]):
+                    new = parse_items(incoming.get("body"))
+                    base = pick_base(history, incoming, new)
+                    if base is None:
+                        current = to_items(await self.lists.items(entity_id))
+                        ops = first_link_ops(current, new)
+                    else:
+                        ops = diff(base, new)
+                    if ops:
+                        await self.lists.apply(entity_id, ops)
+                    remember(history, incoming["updatedAt"], new)
+                    if latest is None or incoming["updatedAt"] > int(latest.get("updatedAt") or 0):
+                        latest = incoming
+                merged = to_items(await self.lists.items(entity_id))
+            except HomeAssistantError as err:
+                _LOGGER.warning("Fleeting Notes: could not update %s (%s); trying again later", entity_id, err)
+                continue
+            self.list_inbox.pop(note_id, None)
+            if latest is None:
+                continue
+            body = render_items(merged)
+            if latest.get("body") == body:
+                self.notes[note_id] = latest
+                remember(history, int(latest["updatedAt"]), merged)
+                continue
+            # Home Assistant's list differs from the newest note: that is the new version.
+            note = {
+                **latest,
+                "title": latest.get("title") or LIST_TITLES[kind],
+                "type": "bullet",
+                "mode": "sync",
+                "deleted": False,
+                "body": body,
+                "updatedAt": next_updated_at(latest),
+            }
+            self.notes[note_id] = note
+            remember(history, note["updatedAt"], merged)
+            self._queue(note_id, "all")
+
+    def _report_list_missing(self, kind: str, missing: bool) -> None:
+        issue_id = f"{ISSUE_KEY_LIST_MISSING}_{kind}_{self.config_entry.entry_id}"
+        if missing and issue_id not in self._list_issues:
+            self._list_issues.add(issue_id)
+            ir.async_create_issue(
+                self.hass,
+                DOMAIN,
+                issue_id,
+                is_fixable=False,
+                severity=ir.IssueSeverity.WARNING,
+                translation_key=f"{ISSUE_KEY_LIST_MISSING}_{kind}",
+            )
+        elif not missing and issue_id in self._list_issues:
+            self._list_issues.discard(issue_id)
+            ir.async_delete_issue(self.hass, DOMAIN, issue_id)
 
     def _announce(self, note_ids: list[str]) -> None:
         for note_id in note_ids:
@@ -341,8 +450,8 @@ class FleetingNotesCoordinator(DataUpdateCoordinator[dict[str, dict[str, Any]]])
         peers = {p["id"] for p in await self.api.peers()}
         new = sorted(peers - self.known_peers)
         if new:
-            for note in self.visible_notes:
-                if note.get("mode") == "sync":
+            for note in self.notes.values():
+                if note.get("mode") == "sync" and not note.get("deleted"):
                     self._queue(note["id"], new)
         self.known_peers = peers
 

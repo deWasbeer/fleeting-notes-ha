@@ -17,6 +17,8 @@ from homeassistant.config_entries import (
 from homeassistant.core import callback
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.selector import (
+    EntitySelector,
+    EntitySelectorConfig,
     TextSelector,
     TextSelectorConfig,
     TextSelectorType,
@@ -35,6 +37,8 @@ from .const import (
     CONF_API_KEY,
     CONF_ENC_KEY,
     CONF_SCAN_INTERVAL,
+    CONF_SHOPPING_LIST,
+    CONF_TODO_LIST,
     DEFAULT_SCAN_INTERVAL,
     DOMAIN,
     MAX_SCAN_INTERVAL,
@@ -152,7 +156,7 @@ class FleetingNotesConfigFlow(ConfigFlow, domain=DOMAIN):
 
 
 class FleetingNotesOptionsFlow(OptionsFlow):
-    """Poll interval option."""
+    """Poll interval, and which to-do lists the app's list notes mirror."""
 
     async def async_step_init(
         self, user_input: dict[str, Any] | None = None
@@ -168,7 +172,16 @@ class FleetingNotesOptionsFlow(OptionsFlow):
                 vol.Required(CONF_SCAN_INTERVAL, default=current): vol.All(
                     vol.Coerce(int),
                     vol.Range(min=MIN_SCAN_INTERVAL, max=MAX_SCAN_INTERVAL),
-                )
+                ),
+                # Empty: found by itself (the Shopping List integration; a Local
+                # To-do list called "To-do", or the only Local To-do list).
+                **{
+                    vol.Optional(
+                        key,
+                        description={"suggested_value": self.config_entry.options.get(key)},
+                    ): EntitySelector(EntitySelectorConfig(domain="todo"))
+                    for key in (CONF_SHOPPING_LIST, CONF_TODO_LIST)
+                },
             }
         )
         return self.async_show_form(step_id="init", data_schema=schema)

@@ -43,10 +43,14 @@
       "init": {
         "title": "Fleeting Notes-opties",
         "data": {
-          "scan_interval": "Ophaalinterval (seconden)"
+          "scan_interval": "Ophaalinterval (seconden)",
+          "shopping_list_entity": "Boodschappenlijst",
+          "todo_list_entity": "To-do-lijst"
         },
         "data_description": {
-          "scan_interval": "Hoe vaak Home Assistant de server op nieuwe notities controleert."
+          "scan_interval": "Hoe vaak Home Assistant de server op nieuwe notities controleert.",
+          "shopping_list_entity": "De Home Assistant-lijst die je notitie Shopping list in de app volgt (Settings → Home Assistant in de app). Laat leeg om de integratie Boodschappenlijst te gebruiken.",
+          "todo_list_entity": "De Home Assistant-lijst die je notitie To-do in de app volgt. Laat leeg om een Lokale takenlijst met de naam \"To-do\" te gebruiken (of je enige lokale takenlijst)."
         }
       }
     }
@@ -107,6 +111,14 @@
     "key_out_of_date": {
       "title": "Fleeting Notes-encryptiesleutel verouderd",
       "description": "Sommige notities voor {title} konden niet worden ontsleuteld met de sleutel van deze koppeling en blijven op de server staan. Maak een nieuwe koppelsleutel aan in de Fleeting Notes-app en configureer de integratie daarmee opnieuw."
+    },
+    "list_missing_shopping": {
+      "title": "Fleeting Notes: geen boodschappenlijst gevonden",
+      "description": "De Fleeting Notes-app wil je boodschappenlijst synchroniseren, maar Home Assistant heeft er geen. Voeg de integratie Boodschappenlijst toe (Instellingen → Apparaten & diensten → Integratie toevoegen), of kies een lijst in de opties van Fleeting Notes."
+    },
+    "list_missing_todo": {
+      "title": "Fleeting Notes: geen to-do-lijst gevonden",
+      "description": "De Fleeting Notes-app wil je to-do-lijst synchroniseren, maar er is geen lijst gevonden. Voeg de integratie Lokale takenlijst toe met een lijst \"To-do\" (Instellingen → Apparaten & diensten → Integratie toevoegen), of kies een lijst in de opties van Fleeting Notes."
     }
   }
 }

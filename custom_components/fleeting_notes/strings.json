@@ -43,10 +43,14 @@
       "init": {
         "title": "Fleeting Notes options",
         "data": {
-          "scan_interval": "Poll interval (seconds)"
+          "scan_interval": "Poll interval (seconds)",
+          "shopping_list_entity": "Shopping list",
+          "todo_list_entity": "To-do list"
         },
         "data_description": {
-          "scan_interval": "How often Home Assistant checks the server for new notes."
+          "scan_interval": "How often Home Assistant checks the server for new notes.",
+          "shopping_list_entity": "The Home Assistant list your Shopping list note in the app mirrors (Settings → Home Assistant in the app). Leave empty to use the Shopping List integration.",
+          "todo_list_entity": "The Home Assistant list your To-do note in the app mirrors. Leave empty to use a Local To-do list called \"To-do\" (or your only Local To-do list)."
         }
       }
     }
@@ -107,6 +111,14 @@
     "key_out_of_date": {
       "title": "Fleeting Notes encryption key out of date",
       "description": "Some notes for {title} could not be decrypted with this connection's key, so they are left on the server. Make a new connection key in the Fleeting Notes app and use it to re-configure the integration."
+    },
+    "list_missing_shopping": {
+      "title": "Fleeting Notes: no shopping list found",
+      "description": "The Fleeting Notes app asks to sync your shopping list, but Home Assistant has none. Add the Shopping List integration (Settings → Devices & services → Add integration), or choose a list in the Fleeting Notes options."
+    },
+    "list_missing_todo": {
+      "title": "Fleeting Notes: no to-do list found",
+      "description": "The Fleeting Notes app asks to sync your to-do list, but no list was found. Add the Local To-do integration with a list called \"To-do\" (Settings → Devices & services → Add integration), or choose a list in the Fleeting Notes options."
     }
   }
 }

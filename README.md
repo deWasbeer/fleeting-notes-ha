@@ -59,7 +59,16 @@ Copy `custom_components/fleeting_notes` to `<config>/custom_components/fleeting_
 2. In Home Assistant, go to **Settings → Devices & services → Add integration → Fleeting Notes**.
 3. Paste the whole key, including the part after the dot. The integration always talks to `https://www.fleeting-notes.com`; there is nothing else to set up.
 
-Click **Configure** on the integration to change the poll interval (the default is 60 seconds). If you revoke the key, or make a new encryption key in the app, Home Assistant asks you to re-authenticate with a new connection key.
+Click **Configure** on the integration to change the poll interval (the default is 60 seconds) or choose which lists the app's list notes mirror (see below). If you revoke the key, or make a new encryption key in the app, Home Assistant asks you to re-authenticate with a new connection key.
+
+## Shopping list and to-do list
+
+In the app, **Settings → Home Assistant → Sync my shopping list / Sync my to-do list** makes a pinned checklist note that this integration keeps equal to a Home Assistant to-do list:
+
+- **Shopping list**: the list of the built-in Shopping List integration;
+- **To-do**: a Local To-do list called "To-do" (or your only Local To-do list).
+
+Pick other lists under **Configure**. Items are matched by text and changes are merged per item (an item added in the app and another one added in Home Assistant both stay). A change in Home Assistant goes out on the next poll; the app gets it on its next Sync. Switching it off in the app leaves the Home Assistant list untouched. If a list can't be found, a notice appears under *Settings → System → Repairs*. These notes don't appear in `todo.fleeting_notes`.
 
 Upgrading from 0.1.x: old keys (`fnk_…` without a dot) no longer work. Home Assistant asks you to re-authenticate; make a new connection key in the app. Your notes in Home Assistant are kept.
 

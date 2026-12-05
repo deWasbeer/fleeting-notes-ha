@@ -127,7 +127,11 @@ def _install_stubs() -> None:
         async_delete_issue=async_delete_issue,
         IssueSeverity=types.SimpleNamespace(WARNING="warning", ERROR="error"),
     )
-    mod("homeassistant.helpers", issue_registry=issue_registry)
+    entity_registry = mod(
+        "homeassistant.helpers.entity_registry",
+        async_get=lambda hass: types.SimpleNamespace(entities={}),
+    )
+    mod("homeassistant.helpers", issue_registry=issue_registry, entity_registry=entity_registry)
     mod("homeassistant.helpers.storage", Store=Store)
     mod(
         "homeassistant.helpers.update_coordinator",
@@ -1140,3 +1144,159 @@ def test_interop_real_server(run):
             await session.close()
 
     run(go())
+
+
+# --------------------------------------------------------------------------- linked lists
+lists_mod = importlib.import_module("fleeting_notes.lists")
+ha_lists_mod = importlib.import_module("fleeting_notes.ha_lists")
+
+
+class FakeLists(ha_lists_mod.HaLists):
+    """A Home Assistant to-do list in memory, behind the real apply() logic."""
+
+    def __init__(self, items=None, entity_id="todo.shopping_list"):
+        self.entity_id = entity_id
+        self.data = [{"uid": str(uuid.uuid4()), "text": t, "done": d} for t, d in (items or [])]
+        self.calls = []
+
+    def entity_for(self, kind):
+        return self.entity_id if kind == "shopping" else None
+
+    async def items(self, entity_id):
+        return [dict(i) for i in self.data]
+
+    def ha_add(self, text, done=False):  # a change made in Home Assistant itself
+        self.data.append({"uid": str(uuid.uuid4()), "text": text, "done": done})
+
+    def ha_set(self, text, done):
+        next(i for i in self.data if i["text"] == text)["done"] = done
+
+    def ha_remove(self, text):
+        self.data.remove(next(i for i in self.data if i["text"] == text))
+
+    @property
+    def pairs(self):
+        return [(i["text"], i["done"]) for i in self.data]
+
+    async def apply(self, entity_id, ops):
+        async def call(service, data):
+            self.calls.append((service, data))
+            if service == "add_item":
+                self.ha_add(data["item"])
+            elif service == "remove_item":
+                for ref in data["item"]:
+                    self.data = [i for i in self.data if ref not in (i["uid"], i["text"])]
+            elif service == "update_item":
+                item = next(i for i in self.data if data["item"] in (i["uid"], i["text"]))
+                item["done"] = data["status"] == "completed"
+
+        real = self.hass_call
+        self.hass_call = call
+        try:
+            await ha_lists_mod.HaLists.apply(self, entity_id, ops)
+        finally:
+            self.hass_call = real
+
+    hass_call = None
+
+
+def test_list_parse_render_roundtrip():
+    L = lists_mod
+    body = "- [ ] milk\n- [x] bread\n- eggs\n\n* [X] jam"
+    assert L.parse_items(body) == [("milk", False), ("bread", True), ("eggs", False), ("jam", True)]
+    assert L.render_items(L.parse_items(body)) == "- [ ] milk\n- [x] bread\n- [ ] eggs\n- [x] jam"
+
+
+def test_list_diff_per_item():
+    L = lists_mod
+    ops = L.diff([("milk", False), ("bread", False)], [("bread", True), ("eggs", False)])
+    assert ops.remove == [("milk", False)] and ops.status == [("bread", True)] and ops.add == [("eggs", False)]
+    assert not L.diff([("milk", False)], [("Milk", False)])  # same item, other case
+
+
+def test_list_pick_base_nearest_and_baseat():
+    L = lists_mod
+    hist = {}
+    L.remember(hist, 1, [("milk", False)])
+    L.remember(hist, 2, [("milk", False), ("bread", False)])
+    # an edit made on version 1 (adds eggs) is closest to version 1
+    assert L.pick_base(hist, {}, [("milk", False), ("eggs", False)]) == [("milk", False)]
+    assert L.pick_base(hist, {"baseAt": 2}, [("x", False)]) == [("milk", False), ("bread", False)]
+    for i in range(3, 50):
+        L.remember(hist, i, [])
+    assert len(hist) == L.HISTORY_SIZE
+
+
+def _linked(coord, body, updated_at, **extra):
+    coord.list_inbox.setdefault("ha-list-shopping", []).append(
+        {"id": "ha-list-shopping", "title": "Shopping list", "type": "bullet", "mode": "sync",
+         "body": body, "pinned": True, "createdAt": 1, "updatedAt": updated_at, "deleted": False, **extra})
+
+
+def test_list_first_link_keeps_ha_items_and_sends_the_list():
+    async def run():
+        coord, _ = _coordinator(None)
+        coord.lists = FakeLists([("milk", False), ("bread", True)])
+        _linked(coord, "", 1000)
+        await coord._sync_lists()
+        note = coord.notes["ha-list-shopping"]
+        assert note["body"] == "- [ ] milk\n- [x] bread" and note["pinned"] and note["mode"] == "sync"
+        assert coord.outbox == {"ha-list-shopping": "all"}
+        assert "ha-list-shopping" not in _visible(coord)  # not in HA's Fleeting Notes list
+    asyncio.run(run())
+
+
+def test_list_concurrent_edits_both_survive():
+    async def run():
+        coord, _ = _coordinator(None)
+        fake = coord.lists = FakeLists([("milk", False)])
+        _linked(coord, "", 1000)
+        await coord._sync_lists()
+        v1 = coord.notes["ha-list-shopping"]["updatedAt"]
+        fake.ha_add("bread")                       # added in Home Assistant
+        await coord._sync_lists()                  # -> new version with bread
+        assert coord.notes["ha-list-shopping"]["body"] == "- [ ] milk\n- [ ] bread"
+        # meanwhile the app (still on v1) ticked milk and added eggs
+        _linked(coord, "- [x] milk\n- [ ] eggs", v1 + 1, baseAt=v1)
+        await coord._sync_lists()
+        assert fake.pairs == [("milk", True), ("bread", False), ("eggs", False)]
+        assert coord.notes["ha-list-shopping"]["body"] == "- [x] milk\n- [ ] bread\n- [ ] eggs"
+        # Obsidian removes bread from the newest version (says which version it edited)
+        newest = coord.notes["ha-list-shopping"]["updatedAt"]
+        _linked(coord, "- [x] milk\n- [ ] eggs", newest + 1, baseAt=newest)
+        await coord._sync_lists()
+        assert fake.pairs == [("milk", True), ("eggs", False)]
+        # an older client without baseAt: the closest known version is taken as its base
+        newest = coord.notes["ha-list-shopping"]["updatedAt"]
+        fake.ha_add("jam")
+        await coord._sync_lists()
+        _linked(coord, "- [x] milk\n- [ ] eggs\n- [ ] tea", newest + 5)
+        await coord._sync_lists()
+        assert fake.pairs == [("milk", True), ("eggs", False), ("jam", False), ("tea", False)]
+    asyncio.run(run())
+
+
+def test_list_switched_off_leaves_ha_list_alone():
+    async def run():
+        coord, _ = _coordinator(None)
+        fake = coord.lists = FakeLists([("milk", False)])
+        _linked(coord, "", 1000)
+        await coord._sync_lists()
+        ts = coord.notes["ha-list-shopping"]["updatedAt"]
+        coord_mod.merge_remote(coord.notes, [{"id": "ha-list-shopping", "deleted": True, "mode": "sync", "updatedAt": ts + 1}])
+        await coord._sync_lists()
+        assert fake.pairs == [("milk", False)] and not fake.calls
+        assert "ha-list-shopping" not in coord.list_history
+    asyncio.run(run())
+
+
+def test_list_missing_creates_issue():
+    async def run():
+        coord, _ = _coordinator(None)
+        coord.lists = FakeLists(entity_id=None)
+        coord.lists.entity_for = lambda kind: None
+        _linked(coord, "- [ ] milk", 1000)
+        await coord._sync_lists()
+        assert any(i.startswith("list_missing_shopping") for i in Issues.created)
+        assert coord.list_inbox["ha-list-shopping"]  # kept until the list exists
+    asyncio.run(run())
