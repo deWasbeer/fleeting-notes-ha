@@ -54,6 +54,7 @@ from .ha_lists import HaLists, to_items
 from .lists import (
     LIST_NOTES,
     LIST_TITLES,
+    Ops,
     diff,
     first_link_ops,
     parse_items,
@@ -291,10 +292,20 @@ class FleetingNotesCoordinator(DataUpdateCoordinator[dict[str, dict[str, Any]]])
                     bad += 1
                     continue
                 try:
-                    received.append(self.cipher.open(str(msg.get("data") or "")))
+                    opened = self.cipher.open(str(msg.get("data") or ""))
                 except DecryptError:
                     bad += 1
                     continue
+                if (
+                    isinstance(opened, dict)
+                    and opened.get("id") in LIST_NOTES
+                    and opened.get("deleted")
+                    and msg.get("fromKind") != "app"
+                ):
+                    # A linked list is never deleted elsewhere (a deleted file in Obsidian):
+                    # that empties it. Only the app's Settings switches the link off.
+                    opened = {**opened, "deleted": False, "body": "", "cleared": True}
+                received.append(opened)
                 ack_ids.append(msg["id"])
             if not ack_ids:
                 break
@@ -393,6 +404,7 @@ class FleetingNotesCoordinator(DataUpdateCoordinator[dict[str, dict[str, Any]]])
                 # A list that can't be read looks empty: never mirror (or edit) it now.
                 continue
             history = self.list_history.setdefault(note_id, {})
+            resend = False  # send Home Assistant's version even if it equals the newest note
             latest = None if note is None or note.get("deleted") else note
             try:
                 for incoming in sorted(inbox, key=lambda n: n["updatedAt"]):
@@ -400,9 +412,14 @@ class FleetingNotesCoordinator(DataUpdateCoordinator[dict[str, dict[str, Any]]])
                     if latest is None or incoming["updatedAt"] > int(latest.get("updatedAt") or 0):
                         latest = incoming
                     if not new:
-                        # An empty note never empties the list (a note re-created
-                        # empty, an emptied file): Home Assistant's list wins and is
-                        # sent back below. Clear a list in Home Assistant itself.
+                        if incoming.get("cleared"):
+                            # "Delete" on the list (app, Obsidian): empty it.
+                            current = to_items(await self.lists.items(entity_id))
+                            if current:
+                                await self.lists.apply(entity_id, Ops(remove=current))
+                            resend = True
+                        # Otherwise an empty note never empties the list (a note re-created
+                        # empty, an emptied file): Home Assistant's list wins and is sent back.
                         continue
                     base = pick_base(history, incoming, new)
                     if base is None:
@@ -421,7 +438,8 @@ class FleetingNotesCoordinator(DataUpdateCoordinator[dict[str, dict[str, Any]]])
             if latest is None:
                 continue
             body = render_items(merged)
-            if latest.get("body") == body:
+            latest = {k: v for k, v in latest.items() if k not in ("cleared", "unlinked")}
+            if latest.get("body") == body and latest.get("title") == LIST_TITLES[kind] and not resend:
                 self.notes[note_id] = latest
                 remember(history, int(latest["updatedAt"]), merged)
                 continue
@@ -429,7 +447,7 @@ class FleetingNotesCoordinator(DataUpdateCoordinator[dict[str, dict[str, Any]]])
             note = {
                 **{k: v for k, v in latest.items() if k != "baseAt"},
                 "source": "homeassistant",  # the app takes an empty list only from here
-                "title": latest.get("title") or LIST_TITLES[kind],
+                "title": LIST_TITLES[kind],  # a linked list keeps its name
                 "type": "bullet",
                 "mode": "sync",
                 "deleted": False,

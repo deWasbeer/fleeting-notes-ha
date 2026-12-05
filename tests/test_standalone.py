@@ -1421,3 +1421,75 @@ def test_list_change_in_ha_is_sent_right_away():
         unsub()
         assert not hass.bus.listeners
     asyncio.run(run())
+
+
+class InboxApi:
+    """Just enough relay for _receive: one batch of messages, then an empty inbox."""
+
+    def __init__(self, notes_from):
+        self.batch = [
+            {"id": f"m{i}", "kid": CIPHER.kid, "fromKind": kind, "data": CIPHER.seal(note)}
+            for i, (note, kind) in enumerate(notes_from)
+        ]
+
+    async def inbox(self):
+        batch, self.batch = self.batch, []
+        return {"messages": batch, "more": False}
+
+    async def ack(self, ids):
+        pass
+
+
+def _filled(coord):
+    _linked(coord, "", 1000)
+
+
+def test_list_delete_empties_it_and_keeps_the_name():
+    async def run():
+        coord, _ = _coordinator(None)
+        fake = coord.lists = FakeLists([("milk", False), ("bread", True)])
+        _filled(coord)
+        await coord._sync_lists()
+        v1 = coord.notes["ha-list-shopping"]["updatedAt"]
+        coord.outbox.clear()
+        # "Empty list" in the app: an empty version that says so
+        _linked(coord, "", v1 + 1, cleared=True)
+        await coord._sync_lists()
+        assert fake.pairs == []
+        note = coord.notes["ha-list-shopping"]
+        assert note["body"] == "" and not note["deleted"] and "cleared" not in note
+        assert coord.outbox == {"ha-list-shopping": "all"}  # sent, so Obsidian has its file back
+        # renamed elsewhere (Obsidian file renamed): the name comes back
+        fake.ha_add("eggs")
+        _linked(coord, "- [ ] eggs", note["updatedAt"] + 1, title="Groceries")
+        await coord._sync_lists()
+        assert coord.notes["ha-list-shopping"]["title"] == "Shopping list"
+        assert fake.pairs == [("eggs", False)]
+    asyncio.run(run())
+
+
+def test_list_deleted_in_obsidian_is_emptied_switched_off_in_app_is_unlinked():
+    async def run():
+        coord, _ = _coordinator(None)
+        fake = coord.lists = FakeLists([("milk", False)])
+        _filled(coord)
+        await coord._sync_lists()
+        ts = coord.notes["ha-list-shopping"]["updatedAt"]
+        tomb = {"id": "ha-list-shopping", "title": "Shopping list", "type": "bullet", "body": "", "pinned": False,
+                "mode": "sync", "createdAt": 1, "updatedAt": ts + 1, "deleted": True}
+        # the file deleted in Obsidian: the list is emptied, the link stays
+        coord.api = InboxApi([(tomb, "obsidian")])
+        await coord._receive()
+        await coord._sync_lists()
+        assert fake.pairs == []
+        assert not coord.notes["ha-list-shopping"]["deleted"]
+        assert "todo.shopping_list" in coord._watched
+        # switched off in the app (also an older app without "unlinked"): unlinked, list left alone
+        fake.ha_add("tea")
+        ts = coord.notes["ha-list-shopping"]["updatedAt"]
+        coord.api = InboxApi([({**tomb, "updatedAt": ts + 1}, "app")])
+        await coord._receive()
+        await coord._sync_lists()
+        assert fake.pairs == [("tea", False)]
+        assert coord.notes["ha-list-shopping"]["deleted"] and "ha-list-shopping" not in coord.list_history
+    asyncio.run(run())
